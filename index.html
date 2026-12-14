@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'">
+<title>Verdict Braid · Agent Workbench</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:1060px;padding:5vw 24px;background:#10141b;color:#eef3fa;font:17px/1.55 system-ui;--accent:#8ef2cc}
+header,nav{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+header{font:600 12px monospace;letter-spacing:2px;color:var(--accent);justify-content:space-between}
+h1{font-size:clamp(36px,7vw,76px);letter-spacing:-.055em;margin:30px 0 0;line-height:1.1}
+p,details{color:#bfcbdb;max-width:75ch}
+section{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:20px;margin:28px 0 12px}
+label,h2{font-size:14px;font-weight:600}
+textarea,pre{display:block;width:100%;background:#181f2b;border:1px solid #364157;color:inherit;border-radius:10px;padding:16px;font:14px/1.6 ui-monospace,monospace;tab-size:2}
+textarea{height:220px;resize:vertical;margin-top:8px}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;border-left:4px solid var(--accent)}
+button{background:transparent;color:inherit;border:1px solid #566279;border-radius:7px;padding:10px 16px;font:600 14px system-ui;cursor:pointer}
+button:first-child{background:var(--accent);color:#10141b}
+button:hover{border-color:white}
+summary{cursor:pointer;font-size:14px}
+h2{margin:28px 0 0;color:var(--accent)}
+</style>
+<header><span>◩ &nbsp; AGENT WORKBENCH / 10</span><span>LOCAL ONLY</span></header>
+<main><h1>Verdict Braid</h1><p>Reconcile two independent code reviews by file and line range before triage.</p>
+<details><summary>Input format and limits</summary>Ask each reviewer for path:start-end | finding or path:line | finding, one per line on the same revision. Shared locations indicate overlap only. Reviewers can disagree. Each overlapping pair appears separately, followed by unmatched findings.</details>
+<section><label>Claude Code findings<textarea spellcheck="false" autocomplete="off">cart.ts:10-14 | Missing rounding
+api.ts:7 | Empty response</textarea></label><label>Codex findings<textarea spellcheck="false" autocomplete="off">cart.ts:12 | Check currency units
+ui.ts:8-9 | Missing label</textarea></label></section>
+<nav><button id="run">Analyze</button><button id="demo">Restore demo</button><button id="clear">Clear</button><button id="copy">Copy report</button><span role="status"></span></nav>
+<h2>Report</h2><pre aria-live="polite"></pre></main>
+<script>
+function analyze(left,right) {
+  function parse(text) {
+    return text.split('\n').filter(s=>s.trim()).map(row=>{
+      const m = row.trim().match(/^(.+?):(\d+)(?:-(\d+))?\s*\|\s*(.+)$/)
+      if (!m || +m[2]<1 || +(m[3]??m[2])<+m[2]) throw Error('Invalid finding '+row)
+      return {path:m[1],start:+m[2],end:+(m[3]??m[2]),note:m[4],row}
+    })
+  }
+  const a = parse(left), b = parse(right), pairs = []
+  for (const x of a) for (const y of b) {
+    const first = Math.max(x.start,y.start), last = Math.min(x.end,y.end)
+    if (x.path!==y.path || first>last) continue
+    x.hit = y.hit = true
+    pairs.push('BOTH  '+x.path+':'+first+'-'+last+'\n  Claude: '+x.note+'\n  Codex: '+y.note)
+  }
+  const solo = (rows,name)=>rows.filter(r=>!r.hit).map(r=>name+'  '+r.row)
+  return [...pairs,...solo(a,'CLAUDE'),...solo(b,'CODEX')].join('\n') || 'No findings'
+}
+const fields = [...document.querySelectorAll('textarea')]
+const report = document.querySelector('pre')
+const statusLine = document.querySelector('[role=status]')
+function run() {
+  statusLine.textContent = ''
+  try {
+    report.textContent = analyze(...fields.map(f => f.value))
+  } catch (error) {
+    report.textContent = 'Check input — ' + error.message
+  }
+}
+document.querySelector('#run').onclick = run
+document.querySelector('#demo').onclick = () => {
+  fields.forEach(f => f.value = f.defaultValue)
+  run()
+}
+function invalidate() {
+  report.textContent = ''
+  statusLine.textContent = 'Run analysis to refresh'
+}
+fields.forEach(f => f.oninput = invalidate)
+document.querySelector('#clear').onclick = () => {
+  fields.forEach(f => f.value = '')
+  invalidate()
+  fields[0].focus()
+}
+document.querySelector('#copy').onclick = async () => {
+  if (!report.textContent) return
+  try {
+    await navigator.clipboard.writeText(report.textContent)
+    statusLine.textContent = 'Copied'
+  } catch {
+    statusLine.textContent = 'Select the report to copy manually'
+  }
+}
+run()
+</script></html>
